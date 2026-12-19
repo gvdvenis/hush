@@ -105,3 +105,7 @@ The console window stays hidden on a shortcut start because of `consoleAllocatio
 `app.manifest` (Windows 11 24H2+).
 
 Icon: Microsoft Fluent Emoji, MIT, see `THIRD-PARTY-NOTICES.md`.
+
+## License
+
+MIT, see `LICENSE`. The icon is Microsoft Fluent Emoji (MIT), see `THIRD-PARTY-NOTICES.md`.
