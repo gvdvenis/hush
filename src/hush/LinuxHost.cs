@@ -24,10 +24,20 @@ static class LinuxHost
 
     public static void Disable(AutostartEntry e)
     {
-        var lines = File.ReadAllLines(e.Key).ToList();
-        e.Previous = lines.FirstOrDefault(l => l.StartsWith("Hidden="));
-        Write(e.Key, lines, "Hidden=true");
+        e.Previous = Current(e);
+        Write(e.Key, File.ReadAllLines(e.Key).ToList(), "Hidden=true");
     }
+
+    /// <summary>~/.config/autostart/&lt;name&gt;.desktop that starts an app that has no autostart of its own.</summary>
+    public static void AddAutostart(AppEntry app, string command)
+    {
+        var dir = Path.Combine(Config, "autostart");
+        Directory.CreateDirectory(dir);
+        File.WriteAllLines(Path.Combine(dir, app.Name + ".desktop"),
+            ["[Desktop Entry]", "Type=Application", $"Name={app.Name}", $"Exec={command}"]);
+    }
+
+    public static string? Current(AutostartEntry e) => File.ReadLines(e.Key).FirstOrDefault(l => l.StartsWith("Hidden="));
 
     public static void Restore(AutostartEntry e) => Write(e.Key, File.ReadAllLines(e.Key).ToList(), e.Previous);
 
@@ -52,12 +62,6 @@ static class LinuxHost
 
     public static bool HasConsole() => !Console.IsOutputRedirected;
 
-    public static void Notify(string message)
-    {
-        try { Process.Start("notify-send", ["-t", "3000", "hush", message])?.Dispose(); }
-        catch { Console.WriteLine(message); }
-    }
-
     public static int Install()
     {
         Directory.CreateDirectory(Path.GetDirectoryName(Target)!);
@@ -74,7 +78,7 @@ static class LinuxHost
             Type=Application
             Name=Hush toggle
             Comment=Toggle background apps
-            Exec={Target} --toggle
+            Exec={Target} toggle
             Icon=hush
             Terminal=false
             """ + "\n");

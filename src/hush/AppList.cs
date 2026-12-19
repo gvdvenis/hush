@@ -5,9 +5,9 @@ namespace Hush;
 
 public sealed class AutostartEntry
 {
-    public string Kind { get; set; } = "";   // approved (StartupApproved value) | task (Store StartupTask) | desktop (Linux .desktop file)
+    public string Kind { get; set; } = "";   // approved (StartupApproved value) | task (Store StartupTask) | service (start type) | desktop (Linux .desktop file)
     public string Hive { get; set; } = "";   // HKCU | HKLM, empty on Linux
-    public string Key { get; set; } = "";    // registry key, or .desktop file path
+    public string Key { get; set; } = "";    // registry key, service name, or .desktop file path
     public string Name { get; set; } = "";   // registry value name
     public string? Previous { get; set; }    // value before hush turned it off; null = was absent
     public string? Command { get; set; }     // how the app starts at login, used to relaunch it
@@ -17,9 +17,12 @@ public sealed class AppEntry
 {
     public string Id { get; set; } = "";
     public string Name { get; set; } = "";   // process name without .exe
+    public string? Service { get; set; }     // Windows service name; stopped, started and switched through the service manager
+    public string? ServiceStart { get; set; } // auto | delayed: the start type that means on for this service, kept by add and record
+    public string? Command { get; set; }     // login command as the app wrote it (OneDrive.exe /background), used to start it
     public string? Path { get; set; }
     public string? Aumid { get; set; }       // Store app id, launched via shell:AppsFolder
-    public bool WasRunning { get; set; }
+    public bool? AutostartOn { get; set; }   // hush on starts it and turns its autostart back on; null = list from before this setting
     public string Stop { get; set; } = "auto";  // auto = learn below | close = always ask first | kill = never ask
     public bool? ClosesGracefully { get; set; } // learned in auto mode: null = not tried yet; false = kill at once
     public string? StartsAs { get; set; }       // learned on relaunch: hidden | tray | minimize; null = not seen yet
@@ -108,6 +111,38 @@ public static class Store
         b[0] = on ? (byte)2 : (byte)3;
         if (!on) BitConverter.TryWriteBytes(b.AsSpan(4), DateTime.UtcNow.ToFileTimeUtc());
         return b;
+    }
+
+    /// <summary>Whether a saved or current autostart value means "starts at login". Values as in <see cref="AutostartEntry.Previous"/>.</summary>
+    public static bool IsOn(string kind, string? value) => kind switch
+    {
+        "task" => value is "2" or "4",                // 2 = on, 4 = on by policy
+        "service" => value is "auto" or "delayed",
+        "desktop" => !string.Equals(value?.Replace(" ", ""), "Hidden=true", StringComparison.OrdinalIgnoreCase),
+        _ => value is null || IsApprovedOn(Convert.FromHexString(value)),
+    };
+
+    /// <summary>The value that turns an entry on: task State 2; no StartupApproved value or Hidden line at all.</summary>
+    public static string? OnValue(string kind) => kind switch { "task" => "2", "service" => "auto", _ => null };
+
+    /// <summary>Service start type from the registry: Start 2 = auto (delayed with DelayedAutostart=1), 3 = manual, 4 = disabled.</summary>
+    public static string? StartType(int start, bool delayed) =>
+        start switch { 2 => delayed ? "delayed" : "auto", 3 => "manual", 4 => "disabled", _ => null };
+
+    /// <summary>One sc.exe call for the elevated cmd line: config (start type), stop or start.</summary>
+    public static string ScCommand(string verb, string service, string? start = null)
+    {
+        // the line runs as admin: a name that could break out of the quotes is refused
+        if (!System.Text.RegularExpressions.Regex.IsMatch(service, @"^[\w.\- ]+$"))
+            throw new ArgumentException($"refusing service name '{service}'");
+        return verb != "config" ? $"sc.exe {verb} \"{service}\""
+            : $"sc.exe config \"{service}\" start= " + start switch
+            {
+                "auto" => "auto",
+                "delayed" => "delayed-auto",
+                "manual" => "demand",
+                _ => throw new ArgumentException($"unknown start type '{start}'"),
+            };
     }
 
     /// <summary>Odd first byte (3, 7) = turned off; even (2, 6) or missing = on.</summary>

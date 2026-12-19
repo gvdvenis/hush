@@ -27,6 +27,7 @@
 
   <ItemGroup>
     <EmbeddedResource Include="hush.png" LogicalName="hush.png" />
+    <EmbeddedResource Include="hush-gray.ico" LogicalName="hush-gray.ico" />
   </ItemGroup>
 
 </Project>

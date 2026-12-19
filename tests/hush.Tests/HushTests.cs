@@ -90,7 +90,7 @@ public class HushTests
                 Off = true,
                 Apps = [new AppEntry
                 {
-                    Id = "one", Name = "OneDrive", Path = @"C:\x\OneDrive.exe", WasRunning = true, ClosesGracefully = false,
+                    Id = "one", Name = "OneDrive", Path = @"C:\x\OneDrive.exe", AutostartOn = true, ClosesGracefully = false,
                     Autostart = [new AutostartEntry { Kind = "approved", Hive = "HKCU", Key = "k", Name = "OneDrive", Previous = "020000" }],
                 }],
             };
@@ -100,10 +100,59 @@ public class HushTests
             Assert.True(loaded.Off);
             var app = Assert.Single(loaded.Apps);
             Assert.Equal("one", app.Id);
-            Assert.True(app.WasRunning);
+            Assert.True(app.AutostartOn);
             Assert.False(app.ClosesGracefully);
             Assert.Equal("020000", Assert.Single(app.Autostart).Previous);
         }
         finally { File.Delete(file); }
     }
+
+    [Theory]
+    [InlineData("approved", null, true)]                        // no StartupApproved value = on
+    [InlineData("approved", "020000000000000000000000", true)]
+    [InlineData("approved", "030000004E8BCC96379EDB01", false)]
+    [InlineData("task", "2", true)]
+    [InlineData("task", "4", true)]                             // on by policy
+    [InlineData("task", "1", false)]
+    [InlineData("task", null, false)]
+    [InlineData("desktop", null, true)]                         // no Hidden line = on
+    [InlineData("desktop", "Hidden=false", true)]
+    [InlineData("desktop", "Hidden = true", false)]
+    [InlineData("service", "auto", true)]
+    [InlineData("service", "delayed", true)]
+    [InlineData("service", "manual", false)]
+    [InlineData("service", null, false)]
+    public void IsOn_reads_saved_autostart_values(string kind, string? value, bool expected)
+        => Assert.Equal(expected, Store.IsOn(kind, value));
+
+    [Fact]
+    public void OnValue_turns_every_kind_on()
+    {
+        foreach (var kind in new[] { "approved", "task", "service", "desktop" })
+            Assert.True(Store.IsOn(kind, Store.OnValue(kind)));
+    }
+
+    [Theory]
+    [InlineData(2, false, "auto")]
+    [InlineData(2, true, "delayed")]
+    [InlineData(3, false, "manual")]
+    [InlineData(4, false, "disabled")]
+    [InlineData(1, false, null)]                                // system driver: not a service hush handles
+    public void StartType_maps_registry_values(int start, bool delayed, string? expected)
+        => Assert.Equal(expected, Store.StartType(start, delayed));
+
+    [Theory]
+    [InlineData("config", "WavesSysSvc", "manual", "sc.exe config \"WavesSysSvc\" start= demand")]
+    [InlineData("config", "WavesSysSvc", "delayed", "sc.exe config \"WavesSysSvc\" start= delayed-auto")]
+    [InlineData("config", "My Svc", "auto", "sc.exe config \"My Svc\" start= auto")]
+    [InlineData("stop", "com.docker.service", null, "sc.exe stop \"com.docker.service\"")]
+    public void ScCommand_builds_sc_calls(string verb, string service, string? start, string expected)
+        => Assert.Equal(expected, Store.ScCommand(verb, service, start));
+
+    [Theory]
+    [InlineData("x\" & calc & \"")]                            // would break out of the quotes in the admin cmd line
+    [InlineData("x|y")]
+    [InlineData("")]
+    public void ScCommand_refuses_unsafe_names(string service)
+        => Assert.Throws<ArgumentException>(() => Store.ScCommand("stop", service));
 }
